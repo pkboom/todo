@@ -3,24 +3,34 @@ import Foundation
 public struct TodoItem: Codable, Identifiable, Equatable, Sendable {
     public var id: UUID
     public var title: String
-    public var done: Bool
+    public var body: String
 
-    public init(id: UUID = UUID(), title: String, done: Bool = false) {
+    public init(id: UUID = UUID(), title: String, body: String = "") {
         self.id = id
         self.title = title
-        self.done = done
+        self.body = body
+    }
+
+    public var displayTitle: String {
+        title.isEmpty ? String(body.prefix { !$0.isNewline }) : title
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, title, body }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        let title = try c.decode(String.self, forKey: .title)
+        if let body = try c.decodeIfPresent(String.self, forKey: .body) {
+            self.title = title
+            self.body = body
+        } else {
+            self.title = ""
+            self.body = title
+        }
     }
 }
 
-public enum TodoFilter: String, CaseIterable, Identifiable, Sendable {
-    case all = "All"
-    case active = "Active"
-    case completed = "Completed"
-
-    public var id: String { rawValue }
-}
-
-/// The task list and its rules. A value type, so the UI and tests share the same logic.
 public struct TodoList: Codable, Equatable, Sendable {
     public private(set) var items: [TodoItem]
 
@@ -28,58 +38,41 @@ public struct TodoList: Codable, Equatable, Sendable {
         self.items = items
     }
 
-    public var remainingCount: Int { items.filter { !$0.done }.count }
-    public var hasCompleted: Bool { items.contains { $0.done } }
-
-    /// Adds a task. Blank or whitespace-only text is ignored.
     @discardableResult
-    public mutating func add(_ text: String) -> TodoItem? {
-        let title = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return nil }
-        let item = TodoItem(title: title)
+    public mutating func add(title: String, body: String) -> TodoItem? {
+        guard let (title, body) = Self.cleaned(title: title, body: body) else { return nil }
+        let item = TodoItem(title: title, body: body)
         items.append(item)
         return item
     }
 
-    public mutating func toggle(_ id: UUID) {
-        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
-        items[i].done.toggle()
+    public mutating func update(_ id: UUID, title: String, body: String) {
+        guard let (title, body) = Self.cleaned(title: title, body: body),
+              let i = items.firstIndex(where: { $0.id == id })
+        else { return }
+        items[i].title = title
+        items[i].body = body
     }
 
-    /// Renames a task. Renaming to blank text deletes it.
-    public mutating func rename(_ id: UUID, to text: String) {
-        let title = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return remove(id) }
-        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
-        items[i].title = title
+    private static func cleaned(title: String, body: String) -> (String, String)? {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty && body.isEmpty ? nil : (title, body)
     }
 
     public mutating func remove(_ id: UUID) {
         items.removeAll { $0.id == id }
     }
 
-    public mutating func clearCompleted() {
-        items.removeAll { $0.done }
-    }
-
-    public mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
-        let moving = source.map { items[$0] }
-        var rest = items.enumerated().filter { !source.contains($0.offset) }.map(\.element)
-        let insertAt = destination - source.filter { $0 < destination }.count
-        rest.insert(contentsOf: moving, at: insertAt)
-        items = rest
-    }
-
-    public func visible(_ filter: TodoFilter) -> [TodoItem] {
-        switch filter {
-        case .all: items
-        case .active: items.filter { !$0.done }
-        case .completed: items.filter { $0.done }
-        }
+    public mutating func move(_ id: UUID, to targetID: UUID) {
+        guard id != targetID,
+              let from = items.firstIndex(where: { $0.id == id }),
+              let to = items.firstIndex(where: { $0.id == targetID })
+        else { return }
+        items.insert(items.remove(at: from), at: to)
     }
 }
 
-/// Reads and writes the list as JSON. A missing or unreadable file loads as an empty list.
 public struct TodoStorage: Sendable {
     public let url: URL
 
@@ -87,16 +80,23 @@ public struct TodoStorage: Sendable {
         self.url = url
     }
 
+    public static func fromEnvironment(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> TodoStorage {
+        TodoStorage(url: environment["TODO_FILE"].map { URL(fileURLWithPath: $0) } ?? defaultURL)
+    }
+
     public static var defaultURL: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return support.appendingPathComponent("Todo", isDirectory: true).appendingPathComponent("todos.json")
     }
 
-    public func load() -> TodoList {
-        guard let data = try? Data(contentsOf: url),
-              let list = try? JSONDecoder().decode(TodoList.self, from: data)
-        else { return TodoList() }
-        return list
+    public func load() throws -> TodoList {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile {
+            return TodoList()
+        }
+        return try JSONDecoder().decode(TodoList.self, from: data)
     }
 
     public func save(_ list: TodoList) throws {

@@ -1,7 +1,9 @@
-// Draws the app icon and writes Icon/AppIcon.icns. Run: swift Icon/make-icon.swift
 import AppKit
 
 let canvas: CGFloat = 1024
+let tileInset: CGFloat = 100
+let tileCornerRadius: CGFloat = 185
+let highlightWidth: CGFloat = 6
 
 func drawIcon(size: CGFloat) -> NSBitmapImageRep {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size), pixelsHigh: Int(size),
@@ -12,11 +14,9 @@ func drawIcon(size: CGFloat) -> NSBitmapImageRep {
     let ctx = NSGraphicsContext.current!.cgContext
     ctx.scaleBy(x: size / canvas, y: size / canvas)
 
-    // macOS icon grid: an 824pt rounded square centered on the 1024pt canvas.
-    let body = CGRect(x: 100, y: 100, width: 824, height: 824)
-    let shape = CGPath(roundedRect: body, cornerWidth: 185, cornerHeight: 185, transform: nil)
+    let body = CGRect(x: 0, y: 0, width: canvas, height: canvas).insetBy(dx: tileInset, dy: tileInset)
+    let shape = CGPath(roundedRect: body, cornerWidth: tileCornerRadius, cornerHeight: tileCornerRadius, transform: nil)
 
-    // Soft drop shadow under the tile.
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 28, color: NSColor.black.withAlphaComponent(0.3).cgColor)
     ctx.addPath(shape)
@@ -24,7 +24,6 @@ func drawIcon(size: CGFloat) -> NSBitmapImageRep {
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Slate gradient matching the app's button color.
     ctx.saveGState()
     ctx.addPath(shape)
     ctx.clip()
@@ -32,15 +31,14 @@ func drawIcon(size: CGFloat) -> NSBitmapImageRep {
         NSColor(red: 0.27, green: 0.30, blue: 0.36, alpha: 1).cgColor,
         NSColor(red: 0.13, green: 0.14, blue: 0.17, alpha: 1).cgColor,
     ] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(gradient, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
-    // Faint highlight along the top edge.
+    ctx.drawLinearGradient(gradient, start: CGPoint(x: body.midX, y: body.maxY), end: CGPoint(x: body.midX, y: body.minY), options: [])
     ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.12).cgColor)
-    ctx.setLineWidth(6)
-    ctx.addPath(CGPath(roundedRect: body.insetBy(dx: 3, dy: 3), cornerWidth: 182, cornerHeight: 182, transform: nil))
+    ctx.setLineWidth(highlightWidth)
+    let half = highlightWidth / 2
+    ctx.addPath(CGPath(roundedRect: body.insetBy(dx: half, dy: half), cornerWidth: tileCornerRadius - half, cornerHeight: tileCornerRadius - half, transform: nil))
     ctx.strokePath()
     ctx.restoreGState()
 
-    // White checkmark.
     let check = CGMutablePath()
     check.move(to: CGPoint(x: 330, y: 520))
     check.addLine(to: CGPoint(x: 450, y: 395))
@@ -70,5 +68,13 @@ for base in [16, 32, 128, 256, 512] {
         try data.write(to: iconset.appendingPathComponent(name))
     }
 }
-try drawIcon(size: 1024).representation(using: .png, properties: [:])!.write(to: dir.appendingPathComponent("AppIcon.png"))
-print("Wrote \(iconset.path)")
+try drawIcon(size: canvas).representation(using: .png, properties: [:])!.write(to: dir.appendingPathComponent("AppIcon.png"))
+
+let iconutil = Process()
+iconutil.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
+iconutil.arguments = ["-c", "icns", iconset.path, "-o", dir.appendingPathComponent("AppIcon.icns").path]
+try iconutil.run()
+iconutil.waitUntilExit()
+guard iconutil.terminationStatus == 0 else { fatalError("iconutil failed with status \(iconutil.terminationStatus)") }
+try FileManager.default.removeItem(at: iconset)
+print("Wrote \(dir.appendingPathComponent("AppIcon.icns").path)")

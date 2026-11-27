@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds Todo.app into build.noindex/ (the .noindex suffix keeps Spotlight out of build output).
+# The .noindex suffix keeps Spotlight from indexing build output.
 set -euo pipefail
 cd "${0:A:h}"
 
@@ -12,7 +12,6 @@ BIN="$(swift build -c release --scratch-path "$BUILD" --show-bin-path)/TodoApp"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Todo"
-# Icon/AppIcon.icns comes from Icon/make-icon.swift; regenerate it there after changing the design.
 cp Icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
