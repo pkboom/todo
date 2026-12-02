@@ -101,14 +101,27 @@ struct ContentView: View {
                 .controlSize(.large)
                 .tint(Color(red: 0.17, green: 0.19, blue: 0.23))
                 .keyboardShortcut(.return, modifiers: .command)
-                .help(editor == .adding ? "Add (⌘Return)" : "Update (⌘Return)")
-                .disabled(model.loadFailed || (draftTitle + draft).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .help(editor == .adding ? "Add (⌘Return or ⌘S)" : "Update (⌘Return or ⌘S)")
+                .disabled(submitDisabled)
+                .background {
+                    // A button takes one shortcut, so ⌘S needs its own hidden button.
+                    Button("", action: submit)
+                        .keyboardShortcut("s", modifiers: .command)
+                        .disabled(submitDisabled)
+                        .opacity(0)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
             .padding(.top, 14)
         }
         .padding(.horizontal, 24)
         .padding(.top, 40)
         .padding(.bottom, 24)
+    }
+
+    private var submitDisabled: Bool {
+        model.loadFailed || (draftTitle + draft).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     @ViewBuilder
